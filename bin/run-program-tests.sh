@@ -39,6 +39,7 @@ run_program() {
     exec 3< "${pipes}/calls" 4> "${pipes}/replies"
     while IFS=$'\t' read -r name _ <&3; do
       echo "${name}" >> "${work_dir}/received"
+      case "${name}" in @*) continue ;; esac
       if [ "${name}" = "can_move" ]; then
         printf '%b\n' "$2" >&4
       else
@@ -71,17 +72,17 @@ check "maze: build output" "$(cat "${work_dir}/build-output")" ""
 rm "${work_dir}/maze/main.wat"
 
 run_program maze 'ok\ttrue'
-check "maze, ok: calls" "${received}" "program_started move can_move move "
+check "maze, ok: calls" "${received}" "@launched program_started move can_move move "
 check "maze, ok: output" "${output}" "42"
 check "maze, ok: exit code" "${program_exit_code}" 0
 
 run_program maze 'done'
-check "maze, done: calls" "${received}" "program_started move can_move "
+check "maze, done: calls" "${received}" "@launched program_started move can_move "
 check "maze, done: output" "${output}" ""
 check "maze, done: exit code" "${program_exit_code}" 0
 
 run_program maze 'error\tYou walked into a wall'
-check "maze, error: calls" "${received}" "program_started move can_move "
+check "maze, error: calls" "${received}" "@launched program_started move can_move "
 check "maze, error: output" "${output}" ""
 check "maze, error: exit code" "${program_exit_code}" 1
 
@@ -97,7 +98,7 @@ fi
 echo "does-not-compile: a run of a program that was never built"
 run_program does-not-compile 'ok\ttrue'
 check "does-not-compile: run exit code" "${program_exit_code}" 1
-check "does-not-compile: calls" "${received}" ""
+check "does-not-compile: calls" "${received}" "@launched "
 
 if [ ${exit_code} -eq 0 ]; then
   echo "run-program tests passed"
