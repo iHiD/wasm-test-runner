@@ -98,7 +98,7 @@ fi
 echo "does-not-compile: a run of a program that was never built"
 run_program does-not-compile 'ok\ttrue'
 check "does-not-compile: run exit code" "${program_exit_code}" 1
-check "does-not-compile: calls" "${received}" "@launched "
+check "does-not-compile: calls" "${received}" ""
 
 if [ ${exit_code} -eq 0 ]; then
   echo "run-program tests passed"
