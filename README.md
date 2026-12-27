@@ -100,6 +100,24 @@ To run a solution's test in the Docker container, do the following:
 1. Open terminal in project's root
 2. Run `./bin/run-in-docker.sh <exercise-slug> <relative-path-to-solution-folder>`
 
+## Running a program
+
+A caller that runs one program several times builds it once, so building and running are two scripts.
+
+`bin/build-program.sh <program-dir>` compiles `main.wat` in that folder to `main.wasm`, with the `compileWat` function that a test file uses.
+The compiler's errors go to the error output in the form `main.wat:5:11: error:`, and a program that doesn't compile gives exit code 1.
+
+`bin/run-program.sh <program-dir>` runs the built program once with Node, from that folder.
+It instantiates `main.wasm` and calls the function the module exports as `main`.
+The program can import the `console` and `math` functions that an exercise can.
+Any other module it imports from is a file in the folder, so `(import "maze" "move" (func $move))` needs `maze.mjs`.
+The file's default export is a function that takes the `WasmRunner` and returns the module's functions.
+The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named pipes before it starts the script.
+The program inherits them, and its library uses them to send each call to the caller and read the reply.
+The program's output, error output and exit code are its own.
+
+`bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `test/fixtures/programs/` with a stand-in for the caller.
+
 ## Maintaining
 
 The `package.json` needs to be in-sync with the [`wasm` track `package.json`][git-wasm].

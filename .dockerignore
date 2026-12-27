@@ -1,5 +1,9 @@
 *
+!/bin/build-program.mjs
+!/bin/build-program.sh
 !/bin/prepare.sh
+!/bin/run-program.mjs
+!/bin/run-program.sh
 !/bin/run.sh
 !/src/
 !/babel.config.cjs
