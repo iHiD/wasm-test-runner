@@ -78,19 +78,34 @@ check "maze: build output" "$(cat "${work_dir}/build-output")" ""
 rm "${work_dir}/maze/main.wat"
 
 run_program maze 'ok\ttrue'
-check "maze, ok: calls" "${received}" "@launched program_started:0 move:7 can_move:8 move:10 "
+check "maze, ok: calls" "${received}" "@launched program_started:0 @line_started:7 move:7 @line_started:8 can_move:8 @line_started:10 move:10 @line_started:13 "
 check "maze, ok: output" "${output}" "42"
 check "maze, ok: exit code" "${program_exit_code}" 0
 
 run_program maze 'done'
-check "maze, done: calls" "${received}" "@launched program_started:0 move:7 can_move:8 "
+check "maze, done: calls" "${received}" "@launched program_started:0 @line_started:7 move:7 @line_started:8 can_move:8 "
 check "maze, done: output" "${output}" ""
 check "maze, done: exit code" "${program_exit_code}" 0
 
 run_program maze 'error\tYou walked into a wall'
-check "maze, error: calls" "${received}" "@launched program_started:0 move:7 can_move:8 "
+check "maze, error: calls" "${received}" "@launched program_started:0 @line_started:7 move:7 @line_started:8 can_move:8 "
 check "maze, error: output" "${output}" ""
 check "maze, error: exit code" "${program_exit_code}" 1
+
+echo "lines: each line that runs, and each variable it sets"
+build_program lines
+check "lines: build exit code" "${build_exit_code}" 0
+run_program lines 'ok\ttrue'
+# Line 12 sets $total from $walk's result, so the change comes after $walk's lines.
+check "lines: calls" "${received}" "@launched program_started:0 @line_started:12 @line_started:6 @variable_changed:6:\$steps:2 move:6 move:6 @line_started:7 @variable_changed:12:\$total:3 @line_started:13 @line_started:14 @variable_changed:14:\$total:4 @line_started:15 @line_started:14 @variable_changed:14:\$total:5 @line_started:15 "
+check "lines: exit code" "${program_exit_code}" 0
+
+echo "limit: the line events stop after 10,000 lines"
+build_program limit
+run_program limit 'ok\ttrue'
+check "limit: line events" "$(grep -c '^@line_started:' "${work_dir}/received")" 10000
+check "limit: last events" "$(tail -2 "${work_dir}/received" | tr '\n' ' ')" "@lines_stopped:8 move:10 "
+check "limit: exit code" "${program_exit_code}" 0
 
 echo "does-not-compile: the build fails and names the line"
 build_program does-not-compile

@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { WasmRunner } from '@exercism/wasm-lib'
 import { flush } from './events.mjs'
 import { readTable, wasmFrames } from './line-table.mjs'
+import { tracerImports } from './line-tracer.mjs'
 
 const table = readTable()
 Error.stackTraceLimit = 20
@@ -27,6 +28,9 @@ const module = new WebAssembly.Module(readFileSync('main.wasm'))
 const runner = Object.create(WasmRunner.prototype)
 
 const imports = { console: {}, math: { random: Math.random } }
+// A traced main.wasm imports the tracer's functions from "__worlds".
+const tracer = tracerImports()
+if (tracer) imports.__worlds = tracer
 for (const name of Object.getOwnPropertyNames(WasmRunner.prototype)) {
   if (name.startsWith('log_')) {
     imports.console[name] = runner[name].bind(runner)

@@ -122,7 +122,35 @@ A world's library calls `globalThis.worldsRunner.line(new Error().stack)` to fin
 It gives `undefined` when the build wrote no table.
 The library calls `globalThis.worldsRunner.flush()` before it writes each call, so the runner's events on the calls pipe stay in order with the calls.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids` and `programs.stdout`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout` and `programs.executed_lines`, separated by tabs.
+
+### Executed lines
+
+`bin/trace-program.mjs` builds a copy of the program that reports each line it runs, and the build runs that copy as `main.wasm`.
+It works on the text that `wasm-tools print --print-offsets --name-unnamed` gives, which has one instruction on each line and a name for every function, local and label.
+In front of each instruction on a new line of `main.wat`, it adds a call to `$__worlds_line`, which the module imports from `"__worlds"`.
+After each `local.set`, `local.tee` and `global.set` of an `i32`, `i64`, `f32` or `f64`, it adds a call that reports the new value.
+At the start of each function it reports the parameters, on the function's first line.
+The copy gets its own line table, so `main.lines.json` still gives the lines of `main.wat`.
+
+`bin/line-tracer.mjs` gives those functions to the program.
+They send `@line_started` and `@variable_changed`, and they leave out a repeat of the running line, so a line with several instructions is one step.
+The first line of each turn of a loop and the first line of a function are always sent.
+After 10,000 lines the tracer sends `@lines_stopped` and the program carries on untraced.
+
+```
+@line_started	12
+@line_started	6
+@variable_changed	6	$steps	2
+move	6
+@line_started	7
+@variable_changed	12	$total	3
+```
+
+In folded instructions the operands run first, so `(local.set $total (call $walk (i32.const 2)))` sends `$walk`'s lines before the change on line 12.
+A local with no name is shown as `local 1`.
+Stores to memory, and locals of type `v128` or a reference type, send nothing.
+If the copy can't be built, the build runs the program as it is, and `bin/run-program.sh` leaves `programs.executed_lines` out of `@launched`.
 
 `bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `test/fixtures/programs/` with a stand-in for the caller.
 
