@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { WasmRunner } from '@exercism/wasm-lib'
-import { flush } from './events.mjs'
+import { flush, send } from './events.mjs'
 import { readTable, wasmFrames } from './line-table.mjs'
 
 const table = readTable()
@@ -33,6 +33,33 @@ for (const name of Object.getOwnPropertyNames(WasmRunner.prototype)) {
   }
 }
 
+// A runtime error, such as a trap, is sent with the line of each WebAssembly
+// frame in its stack, innermost first.
+function raise(error) {
+  const frames = wasmFrames(error?.stack, table)
+  send(
+    'error_raised',
+    'runtime',
+    frames[0]?.line || '',
+    error?.name ?? '',
+    error?.message ?? String(error),
+    'file',
+    'main.wat'
+  )
+  for (const frame of frames) {
+    send('error_frame_added', frame.line || '', 'main.wat', frame.function)
+  }
+  console.error(error?.stack ?? error)
+  process.exit(1)
+}
+
+// A mistake that the runner finds is sent with its message only.
+function fail(message) {
+  send('error_raised', 'runtime', '', '', message)
+  console.error(message)
+  process.exit(1)
+}
+
 // Any other module the program imports from is a file in the folder: "maze" is maze.mjs.
 // The file's default export is a function that takes the runner and returns the module's functions.
 for (const { module: name } of WebAssembly.Module.imports(module)) {
@@ -42,21 +69,21 @@ for (const { module: name } of WebAssembly.Module.imports(module)) {
 
   const file = resolve(`${name}.mjs`)
   if (!/^[\w-]+$/.test(name) || !existsSync(file)) {
-    console.error(
-      `main.wat imports from "${name}", and the folder has no ${name}.mjs.`
-    )
-    process.exit(1)
+    fail(`main.wat imports from "${name}", and the folder has no ${name}.mjs.`)
   }
 
   const library = await import(pathToFileURL(file).href)
   imports[name] = library.default(runner)
 }
 
-runner.instance = new WebAssembly.Instance(module, imports)
+try {
+  runner.instance = new WebAssembly.Instance(module, imports)
 
-if (typeof runner.exports.main !== 'function') {
-  console.error('main.wat has to export a function named "main".')
-  process.exit(1)
+  if (typeof runner.exports.main !== 'function') {
+    fail('main.wat has to export a function named "main".')
+  }
+
+  runner.exports.main()
+} catch (error) {
+  raise(error)
 }
-
-runner.exports.main()
