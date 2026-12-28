@@ -78,8 +78,9 @@ check "maze: build output" "$(cat "${work_dir}/build-output")" ""
 rm "${work_dir}/maze/main.wat"
 
 run_program maze 'ok\ttrue'
-check "maze, ok: calls" "${received}" "@launched program_started:0 move:7 can_move:8 move:10 "
-check "maze, ok: output" "${output}" "42"
+# The print reaches the caller as an event, and not as output.
+check "maze, ok: calls" "${received}" "@launched program_started:0 move:7 can_move:8 move:10 @stdout_written:13:42\\n "
+check "maze, ok: output" "${output}" ""
 check "maze, ok: exit code" "${program_exit_code}" 0
 
 run_program maze 'done'
@@ -91,6 +92,14 @@ run_program maze 'error\tYou walked into a wall'
 check "maze, error: calls" "${received}" "@launched program_started:0 move:7 can_move:8 "
 check "maze, error: output" "${output}" ""
 check "maze, error: exit code" "${program_exit_code}" 1
+
+echo "prints: each print with the line that called it"
+build_program prints
+run_program prints 'ok\ttrue'
+# Line 14 prints after $twice has printed on line 9.
+check "prints: calls" "${received}" "@launched program_started:0 @stdout_written:9:3\\n @stdout_written:14:6\\n @stdout_written:15:hi\\n move:16 "
+check "prints: output" "${output}" ""
+check "prints: exit code" "${program_exit_code}" 0
 
 echo "does-not-compile: the build fails and names the line"
 build_program does-not-compile
