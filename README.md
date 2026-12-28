@@ -106,6 +106,9 @@ A caller that runs one program several times builds it once, so building and run
 
 `bin/build-program.sh <program-dir>` compiles `main.wat` in that folder to `main.wasm`, with the `compileWat` function that a test file uses.
 The compiler's errors go to the error output in the form `main.wat:5:11: error:`, and a program that doesn't compile gives exit code 1.
+Once the program compiles, `wasm-tools` builds the `main.wasm` that runs, with a DWARF line table, and the build writes `main.lines.json` from that table.
+It gives the line of `main.wat` for each instruction's place in `main.wasm`.
+If `wasm-tools` fails, the build writes the track compiler's `main.wasm` and no table.
 
 `bin/run-program.sh <program-dir>` runs the built program once with Node, from that folder.
 It instantiates `main.wasm` and calls the function the module exports as `main`.
@@ -115,8 +118,30 @@ The file's default export is a function that takes the `WasmRunner` and returns 
 The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named pipes before it starts the script.
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
+A world's library calls `globalThis.worldsRunner.line(new Error().stack)` to find the line of `main.wat` that called it, from the nearest WebAssembly frame in the stack and `main.lines.json`.
+It gives `undefined` when the build wrote no table.
+The library calls `globalThis.worldsRunner.flush()` before it writes each call, so the runner's events on the calls pipe stay in order with the calls.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids` and `programs.stdout`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout` and `programs.structured_errors`, separated by tabs.
+
+### Structured errors
+
+When the program doesn't compile, `bin/compile-errors.mjs` turns each error in the compiler's message into an `@error_raised` on the calls pipe, with its line, message, `file`, `start_column` and `raw`, which holds the error's three lines of text.
+An error from wabt's parser has the kind `syntax`, and only the first is sent, because the later ones are often caused by the first.
+A name that doesn't exist or is defined twice, and every error from validation, has the kind `compile`.
+
+When the program fails at run time, `bin/run-program.mjs` sends `@error_raised` with the kind `runtime`, the line of the innermost WebAssembly frame, the error's class, such as `RuntimeError`, and its message.
+Then it sends one `@error_frame_added` for each WebAssembly frame, innermost first, with its line and its function.
+A function with no name of its own is shown by the name it is exported as.
+
+```
+@error_raised	runtime	5	RuntimeError	divide by zero	file	main.wat
+@error_frame_added	5	main.wat	$divide
+@error_frame_added	10	main.wat	main
+```
+
+An import from a module with no file, and a module with no `main`, are sent with their message only.
+The error's text still reaches the error output.
 
 `bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `test/fixtures/programs/` with a stand-in for the caller.
 
