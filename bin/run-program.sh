@@ -24,7 +24,12 @@ fi
 # the pipe until it closes also reads the program's calls.
 if [ -n "${INTEROP_CALLS:-}" ]; then
     exec 9> "${INTEROP_CALLS}"
-    printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\n' >&9
+    features='tests.results_per_test\ttests.task_ids\tprograms.stdout'
+    # The build leaves main.trace.json when it built a copy that reports its lines.
+    if [ -f "$1/main.trace.json" ]; then
+        features="${features}\tprograms.executed_lines"
+    fi
+    printf "@launched\t${features}\n" >&9
 fi
 
 root_dir=$(dirname "$(dirname "$(realpath "$0")")")

@@ -3,6 +3,22 @@ import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { WasmRunner } from '@exercism/wasm-lib'
+import { flush } from './events.mjs'
+import { readTable, wasmFrames } from './line-table.mjs'
+import { tracerImports } from './line-tracer.mjs'
+
+const table = readTable()
+Error.stackTraceLimit = 20
+
+// A world's library asks this for the line of main.wat that called it, and
+// sends the runner's events before it writes each call.
+globalThis.worldsRunner = {
+  line(stack) {
+    if (table.lines.size === 0) return undefined
+    return wasmFrames(stack, table)[0]?.line ?? 0
+  },
+  flush,
+}
 
 const module = new WebAssembly.Module(readFileSync('main.wasm'))
 
@@ -12,6 +28,9 @@ const module = new WebAssembly.Module(readFileSync('main.wasm'))
 const runner = Object.create(WasmRunner.prototype)
 
 const imports = { console: {}, math: { random: Math.random } }
+// A traced main.wasm imports the tracer's functions from "__worlds".
+const tracer = tracerImports()
+if (tracer) imports.__worlds = tracer
 for (const name of Object.getOwnPropertyNames(WasmRunner.prototype)) {
   if (name.startsWith('log_')) {
     imports.console[name] = runner[name].bind(runner)

@@ -22,7 +22,9 @@ build_program() {
   build_exit_code=$?
 }
 
-# Runs the built program, records the name of each call, and answers each one.
+# Runs the built program and answers each call. It records the name of
+# @launched, and every field of each other event and call, with ":" between
+# them, as "move:7" or "@line_started:7".
 # $1: program
 # $2: reply to can_move
 run_program() {
@@ -37,8 +39,12 @@ run_program() {
   # A program that never opens the pipes would leave these opens waiting, so they run in the background.
   (
     exec 3< "${pipes}/calls" 4> "${pipes}/replies"
-    while IFS=$'\t' read -r name _ <&3; do
-      echo "${name}" >> "${work_dir}/received"
+    while IFS= read -r message <&3; do
+      name=${message%%$'\t'*}
+      case "${name}" in
+        @launched) echo "${name}" >> "${work_dir}/received" ;;
+        *) echo "${message//$'\t'/:}" >> "${work_dir}/received" ;;
+      esac
       case "${name}" in @*) continue ;; esac
       if [ "${name}" = "can_move" ]; then
         printf '%b\n' "$2" >&4
@@ -72,19 +78,34 @@ check "maze: build output" "$(cat "${work_dir}/build-output")" ""
 rm "${work_dir}/maze/main.wat"
 
 run_program maze 'ok\ttrue'
-check "maze, ok: calls" "${received}" "@launched program_started move can_move move "
+check "maze, ok: calls" "${received}" "@launched program_started:0 @line_started:7 move:7 @line_started:8 can_move:8 @line_started:10 move:10 @line_started:13 "
 check "maze, ok: output" "${output}" "42"
 check "maze, ok: exit code" "${program_exit_code}" 0
 
 run_program maze 'done'
-check "maze, done: calls" "${received}" "@launched program_started move can_move "
+check "maze, done: calls" "${received}" "@launched program_started:0 @line_started:7 move:7 @line_started:8 can_move:8 "
 check "maze, done: output" "${output}" ""
 check "maze, done: exit code" "${program_exit_code}" 0
 
 run_program maze 'error\tYou walked into a wall'
-check "maze, error: calls" "${received}" "@launched program_started move can_move "
+check "maze, error: calls" "${received}" "@launched program_started:0 @line_started:7 move:7 @line_started:8 can_move:8 "
 check "maze, error: output" "${output}" ""
 check "maze, error: exit code" "${program_exit_code}" 1
+
+echo "lines: each line that runs, and each variable it sets"
+build_program lines
+check "lines: build exit code" "${build_exit_code}" 0
+run_program lines 'ok\ttrue'
+# Line 12 sets $total from $walk's result, so the change comes after $walk's lines.
+check "lines: calls" "${received}" "@launched program_started:0 @line_started:12 @line_started:6 @variable_changed:6:\$steps:2 move:6 move:6 @line_started:7 @variable_changed:12:\$total:3 @line_started:13 @line_started:14 @variable_changed:14:\$total:4 @line_started:15 @line_started:14 @variable_changed:14:\$total:5 @line_started:15 "
+check "lines: exit code" "${program_exit_code}" 0
+
+echo "limit: the line events stop after 10,000 lines"
+build_program limit
+run_program limit 'ok\ttrue'
+check "limit: line events" "$(grep -c '^@line_started:' "${work_dir}/received")" 10000
+check "limit: last events" "$(tail -2 "${work_dir}/received" | tr '\n' ' ')" "@lines_stopped:8 move:10 "
+check "limit: exit code" "${program_exit_code}" 0
 
 echo "does-not-compile: the build fails and names the line"
 build_program does-not-compile
