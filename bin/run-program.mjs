@@ -2,7 +2,30 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { format } from 'node:util'
 import { WasmRunner } from '@exercism/wasm-lib'
+import { flush, send } from './events.mjs'
+import { readTable, wasmFrames } from './line-table.mjs'
+
+const table = readTable()
+Error.stackTraceLimit = 20
+
+// A world's library asks this for the line of main.wat that called it, and
+// sends the runner's events before it writes each call.
+globalThis.worldsRunner = {
+  line(stack) {
+    if (table.lines.size === 0) return undefined
+    return wasmFrames(stack, table)[0]?.line ?? 0
+  },
+  flush,
+}
+
+// Each print goes through console.log in the track's WasmRunner, so each one
+// is sent as @stdout_written, with the line of main.wat that called it.
+console.log = (...values) => {
+  const line = wasmFrames(new Error().stack, table)[0]?.line
+  send('stdout_written', line || '', `${format(...values)}\n`)
+}
 
 const module = new WebAssembly.Module(readFileSync('main.wasm'))
 

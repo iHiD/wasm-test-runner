@@ -106,6 +106,9 @@ A caller that runs one program several times builds it once, so building and run
 
 `bin/build-program.sh <program-dir>` compiles `main.wat` in that folder to `main.wasm`, with the `compileWat` function that a test file uses.
 The compiler's errors go to the error output in the form `main.wat:5:11: error:`, and a program that doesn't compile gives exit code 1.
+Once the program compiles, `wasm-tools` builds the `main.wasm` that runs, with a DWARF line table, and the build writes `main.lines.json` from that table.
+It gives the line of `main.wat` for each instruction's place in `main.wasm`.
+If `wasm-tools` fails, the build writes the track compiler's `main.wasm` and no table.
 
 `bin/run-program.sh <program-dir>` runs the built program once with Node, from that folder.
 It instantiates `main.wasm` and calls the function the module exports as `main`.
@@ -115,8 +118,24 @@ The file's default export is a function that takes the `WasmRunner` and returns 
 The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named pipes before it starts the script.
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
+A world's library calls `globalThis.worldsRunner.line(new Error().stack)` to find the line of `main.wat` that called it, from the nearest WebAssembly frame in the stack and `main.lines.json`.
+It gives `undefined` when the build wrote no table.
+The library calls `globalThis.worldsRunner.flush()` before it writes each call, so the runner's events on the calls pipe stay in order with the calls.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids` and `programs.stdout`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout` and `programs.stdout_per_line`, separated by tabs.
+
+### Stdout per line
+
+Every print goes through `console.log` in the track's `WasmRunner`, from the `console` functions such as `log_i32_s` and `log_mem_as_utf8`.
+`bin/run-program.mjs` replaces `console.log` with a function that sends `@stdout_written` on the calls pipe, with the line of `main.wat` that called the print, from the nearest WebAssembly frame and `main.lines.json`.
+The print no longer reaches the output.
+
+```
+@stdout_written	9	3\n
+@stdout_written	14	6\n
+```
+
+The line is empty when the build wrote no table.
 
 `bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `test/fixtures/programs/` with a stand-in for the caller.
 

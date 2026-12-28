@@ -22,7 +22,9 @@ build_program() {
   build_exit_code=$?
 }
 
-# Runs the built program, records the name of each call, and answers each one.
+# Runs the built program and answers each call. It records the name of
+# @launched, and every field of each other event and call, with ":" between
+# them, as "move:7" or "@line_started:7".
 # $1: program
 # $2: reply to can_move
 run_program() {
@@ -37,8 +39,12 @@ run_program() {
   # A program that never opens the pipes would leave these opens waiting, so they run in the background.
   (
     exec 3< "${pipes}/calls" 4> "${pipes}/replies"
-    while IFS=$'\t' read -r name _ <&3; do
-      echo "${name}" >> "${work_dir}/received"
+    while IFS= read -r message <&3; do
+      name=${message%%$'\t'*}
+      case "${name}" in
+        @launched) echo "${name}" >> "${work_dir}/received" ;;
+        *) echo "${message//$'\t'/:}" >> "${work_dir}/received" ;;
+      esac
       case "${name}" in @*) continue ;; esac
       if [ "${name}" = "can_move" ]; then
         printf '%b\n' "$2" >&4
@@ -72,19 +78,28 @@ check "maze: build output" "$(cat "${work_dir}/build-output")" ""
 rm "${work_dir}/maze/main.wat"
 
 run_program maze 'ok\ttrue'
-check "maze, ok: calls" "${received}" "@launched program_started move can_move move "
-check "maze, ok: output" "${output}" "42"
+# The print reaches the caller as an event, and not as output.
+check "maze, ok: calls" "${received}" "@launched program_started:0 move:7 can_move:8 move:10 @stdout_written:13:42\\n "
+check "maze, ok: output" "${output}" ""
 check "maze, ok: exit code" "${program_exit_code}" 0
 
 run_program maze 'done'
-check "maze, done: calls" "${received}" "@launched program_started move can_move "
+check "maze, done: calls" "${received}" "@launched program_started:0 move:7 can_move:8 "
 check "maze, done: output" "${output}" ""
 check "maze, done: exit code" "${program_exit_code}" 0
 
 run_program maze 'error\tYou walked into a wall'
-check "maze, error: calls" "${received}" "@launched program_started move can_move "
+check "maze, error: calls" "${received}" "@launched program_started:0 move:7 can_move:8 "
 check "maze, error: output" "${output}" ""
 check "maze, error: exit code" "${program_exit_code}" 1
+
+echo "prints: each print with the line that called it"
+build_program prints
+run_program prints 'ok\ttrue'
+# Line 14 prints after $twice has printed on line 9.
+check "prints: calls" "${received}" "@launched program_started:0 @stdout_written:9:3\\n @stdout_written:14:6\\n @stdout_written:15:hi\\n move:16 "
+check "prints: output" "${output}" ""
+check "prints: exit code" "${program_exit_code}" 0
 
 echo "does-not-compile: the build fails and names the line"
 build_program does-not-compile

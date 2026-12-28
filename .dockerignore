@@ -1,8 +1,7 @@
 *
-!/bin/build-program.mjs
+!/bin/*.mjs
 !/bin/build-program.sh
 !/bin/prepare.sh
-!/bin/run-program.mjs
 !/bin/run-program.sh
 !/bin/run.sh
 !/src/
