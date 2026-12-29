@@ -94,8 +94,9 @@ check "maze: build output" "$(cat "${work_dir}/build-output")" ""
 rm "${work_dir}/maze/main.wat"
 
 run_program maze 'ok\ttrue'
-check "maze, ok: calls" "${received}" "@launched program_started:0 @line_started:7 move:7 @line_started:8 can_move:8 @line_started:10 move:10 @line_started:13 "
-check "maze, ok: output" "${output}" "42"
+# The print reaches the caller as an event, and not as output.
+check "maze, ok: calls" "${received}" "@launched program_started:0 @line_started:7 move:7 @line_started:8 can_move:8 @line_started:10 move:10 @line_started:13 @stdout_written:13:42\\n "
+check "maze, ok: output" "${output}" ""
 check "maze, ok: exit code" "${program_exit_code}" 0
 
 run_program maze 'done'
@@ -123,6 +124,14 @@ check "limit: line events" "$(grep -c '^@line_started:' "${work_dir}/received")"
 check "limit: last events" "$(tail -2 "${work_dir}/received" | tr '\n' ' ')" "@lines_stopped:8 move:10 "
 check "limit: exit code" "${program_exit_code}" 0
 
+echo "prints: each print with the line that called it"
+build_program prints
+run_program prints 'ok\ttrue'
+# Line 14 prints after $twice has printed on line 9.
+check "prints: calls" "${received}" "@launched program_started:0 @line_started:14 @line_started:9 @variable_changed:9:\$n:3 @stdout_written:9:3\\n @line_started:10 @stdout_written:14:6\\n @line_started:15 @stdout_written:15:hi\\n @line_started:16 move:16 "
+check "prints: output" "${output}" ""
+check "prints: exit code" "${program_exit_code}" 0
+
 echo "does-not-compile: the build fails and names the line"
 build_program does-not-compile
 check "does-not-compile: build exit code" "${build_exit_code}" 1
@@ -143,7 +152,7 @@ check "syntax-error: build events" "${build_events}" '@error_raised:syntax:3::un
 echo "trap: a runtime error with its line and stack"
 build_program trap
 run_program trap 'ok\ttrue'
-check "trap: calls" "${received}" "@launched program_started:0 move:9 @error_raised:runtime:5:RuntimeError:divide by zero:file:main.wat @error_frame_added:5:main.wat:\$divide @error_frame_added:10:main.wat:main "
+check "trap: calls" "${received}" "@launched program_started:0 @line_started:9 move:9 @line_started:10 @line_started:5 @variable_changed:5:\$n:6 @error_raised:runtime:5:RuntimeError:divide by zero:file:main.wat @error_frame_added:5:main.wat:\$divide @error_frame_added:10:main.wat:main "
 check "trap: exit code" "${program_exit_code}" 1
 
 echo "does-not-compile: a run of a program that was never built"
