@@ -24,7 +24,7 @@ fi
 # the pipe until it closes also reads the program's calls.
 if [ -n "${INTEROP_CALLS:-}" ]; then
     exec 9> "${INTEROP_CALLS}"
-    features='tests.results_per_test\ttests.task_ids\tprograms.stdout'
+    features='tests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.structured_errors\tprograms.stdout_per_line'
     # The build leaves main.trace.json when it built a copy that reports its lines.
     if [ -f "$1/main.trace.json" ]; then
         features="${features}\tprograms.executed_lines"

@@ -22,6 +22,22 @@ build_program() {
   build_exit_code=$?
 }
 
+# Builds a program with a stand-in caller on the calls pipe. It records the
+# first seven fields of each event after @launched, with ":" between them.
+# $1: program
+build_events() {
+  cp -r "test/fixtures/programs/$1" "${work_dir}/$1-events"
+  pipes=$(mktemp -d)
+  mkfifo "${pipes}/calls"
+  cat "${pipes}/calls" > "${work_dir}/build-events" &
+  reader=$!
+  exec 7> "${pipes}/calls"
+  INTEROP_CALLS="${pipes}/calls" bin/build-program.sh "${work_dir}/$1-events" > /dev/null 2>&1
+  exec 7>&-
+  wait "${reader}"
+  build_events=$(grep -v '^@launched' "${work_dir}/build-events" | cut -f 1-7 | tr '\t\n' ': ')
+}
+
 # Runs the built program and answers each call. It records the name of
 # @launched, and every field of each other event and call, with ":" between
 # them, as "move:7" or "@line_started:7".
@@ -115,6 +131,20 @@ if ! grep -q '^main.wat:5:' "${work_dir}/build-output"; then
   cat "${work_dir}/build-output"
   exit_code=1
 fi
+
+echo "does-not-compile: the build sends the error"
+build_events does-not-compile
+check "does-not-compile: build events" "${build_events}" '@error_raised:compile:5::undefined function variable "$moev":file:main.wat '
+
+echo "syntax-error: the build sends the first syntax error"
+build_events syntax-error
+check "syntax-error: build events" "${build_events}" '@error_raised:syntax:3::unexpected token drop, expected ).:file:main.wat '
+
+echo "trap: a runtime error with its line and stack"
+build_program trap
+run_program trap 'ok\ttrue'
+check "trap: calls" "${received}" "@launched program_started:0 move:9 @error_raised:runtime:5:RuntimeError:divide by zero:file:main.wat @error_frame_added:5:main.wat:\$divide @error_frame_added:10:main.wat:main "
+check "trap: exit code" "${program_exit_code}" 1
 
 echo "does-not-compile: a run of a program that was never built"
 run_program does-not-compile 'ok\ttrue'

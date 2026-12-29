@@ -1,6 +1,8 @@
 // Compiles main.wat in the current folder to main.wasm, as a test file does.
 import { renameSync, rmSync, writeFileSync } from 'node:fs'
 import { compileWat } from '@exercism/wasm-lib'
+import { sendCompileErrors } from './compile-errors.mjs'
+import { close, send } from './events.mjs'
 import {
   TABLE_FILE,
   assemble,
@@ -20,7 +22,12 @@ let buffer
 try {
   ;({ buffer } = await compileWat('main.wat'))
 } catch (error) {
-  console.error(error instanceof Error ? error.message : error)
+  const message = error instanceof Error ? error.message : String(error)
+  console.error(message)
+  if (sendCompileErrors(message) === 0) {
+    send('error_raised', 'compile', '', '', message)
+  }
+  close()
   process.exit(1)
 }
 

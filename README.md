@@ -122,7 +122,7 @@ A world's library calls `globalThis.worldsRunner.line(new Error().stack)` to fin
 It gives `undefined` when the build wrote no table.
 The library calls `globalThis.worldsRunner.flush()` before it writes each call, so the runner's events on the calls pipe stay in order with the calls.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout` and `programs.executed_lines`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout`, `programs.executed_lines`, `programs.structured_errors` and `programs.stdout_per_line`, separated by tabs.
 
 ### Executed lines
 
@@ -151,6 +151,38 @@ In folded instructions the operands run first, so `(local.set $total (call $walk
 A local with no name is shown as `local 1`.
 Stores to memory, and locals of type `v128` or a reference type, send nothing.
 If the copy can't be built, the build runs the program as it is, and `bin/run-program.sh` leaves `programs.executed_lines` out of `@launched`.
+
+### Structured errors
+
+When the program doesn't compile, `bin/compile-errors.mjs` turns each error in the compiler's message into an `@error_raised` on the calls pipe, with its line, message, `file`, `start_column` and `raw`, which holds the error's three lines of text.
+An error from wabt's parser has the kind `syntax`, and only the first is sent, because the later ones are often caused by the first.
+A name that doesn't exist or is defined twice, and every error from validation, has the kind `compile`.
+
+When the program fails at run time, `bin/run-program.mjs` sends `@error_raised` with the kind `runtime`, the line of the innermost WebAssembly frame, the error's class, such as `RuntimeError`, and its message.
+Then it sends one `@error_frame_added` for each WebAssembly frame, innermost first, with its line and its function.
+A function with no name of its own is shown by the name it is exported as.
+
+```
+@error_raised	runtime	5	RuntimeError	divide by zero	file	main.wat
+@error_frame_added	5	main.wat	$divide
+@error_frame_added	10	main.wat	main
+```
+
+An import from a module with no file, and a module with no `main`, are sent with their message only.
+The error's text still reaches the error output.
+
+### Stdout per line
+
+Every print goes through `console.log` in the track's `WasmRunner`, from the `console` functions such as `log_i32_s` and `log_mem_as_utf8`.
+`bin/run-program.mjs` replaces `console.log` with a function that sends `@stdout_written` on the calls pipe, with the line of `main.wat` that called the print, from the nearest WebAssembly frame and `main.lines.json`.
+The print no longer reaches the output.
+
+```
+@stdout_written	9	3\n
+@stdout_written	14	6\n
+```
+
+The line is empty when the build wrote no table.
 
 `bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `test/fixtures/programs/` with a stand-in for the caller.
 
